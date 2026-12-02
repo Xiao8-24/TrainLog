@@ -26,7 +26,9 @@ void main() {
     });
     await tester.pumpAndSettle();
   }
-  testWidgets('phone can start, add an exercise and save a valid set', (tester) async {
+  testWidgets('phone saves a timed set and changes to rest with motion disabled', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await app(tester, const Size(412, 915));
     await tap(tester, find.text('力量训练'));
     expect(find.text('正在训练'), findsOneWidget);
@@ -37,8 +39,12 @@ void main() {
     await tester.enterText(find.byType(TextFormField).at(1), '8');
     await tap(tester, find.text('保存'));
     await tap(tester, find.text('开始本组'));
-    await tap(tester, find.text('完成本组'));
+    expect(find.text('结束本组').hitTestable(), findsOneWidget);
+    await tap(tester, find.text('结束本组'));
     expect(sets(store.draft!).first['isCompleted'], true);
+    expect(find.text('组间休息'), findsOneWidget);
+    await tap(tester, find.text('结束休息'));
+    expect(find.text('组间休息'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

@@ -230,6 +230,13 @@ class WorkoutPage extends StatelessWidget {
       if (saved && Platform.isAndroid) unawaited(HapticFeedback.lightImpact());
       return saved;
     });
+    final footer = active != null || store.restUntil != null
+        ? WorkoutControls(
+            store: store, active: active, exercise: activeEntry?['exercise']?['name'] as String?,
+            action: active == null ? () => perform(store.endRest)
+              : () => completeSet(activeEntry!['id'] as String, active['id'] as String),
+          )
+        : const SizedBox.shrink();
 
     return Column(children: [Expanded(child: PageBody(children: [
       Section(titleFor(s, labels), subtitle: s['timerStartedAt'] == null ? '已暂停 · 返回其他页面不会结束训练' : '计时中 · 后台和重启后可继续', child: Wrap(spacing: 14, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [ClockLabel(ticking: s['timerStartedAt'] != null, value: () => clock(elapsed(s, store.now())), style: Theme.of(context).textTheme.displaySmall), FilledButton.tonalIcon(onPressed: store.busy ? null : () => perform(store.togglePause), icon: Icon(s['timerStartedAt'] == null ? Icons.play_arrow : Icons.pause), label: Text(s['timerStartedAt'] == null ? '继续' : '暂停')), OutlinedButton(onPressed: store.busy ? null : () async {
@@ -260,17 +267,13 @@ class WorkoutPage extends StatelessWidget {
       }),
       const SizedBox(height: 20),
       TextButton(onPressed: store.busy ? null : () async { if (await confirm(context, '舍弃这次训练？', '本次未保存为历史的训练将删除。', '舍弃训练')) { await perform(store.discard); if (store.draft == null) { onExit(); } } }, child: const Text('舍弃本次训练')),
-    ])), AnimatedSize(
+    ])),
+    // A zero-length AnimatedSize can invalidate its own layout when a child appears.
+    if (reducedMotion) footer else AnimatedSize(
       alignment: Alignment.topCenter,
-      duration: reducedMotion ? Duration.zero : const Duration(milliseconds: 240),
+      duration: const Duration(milliseconds: 240),
       curve: Curves.easeOutCubic,
-      child: active != null || store.restUntil != null
-        ? WorkoutControls(
-            store: store, active: active, exercise: activeEntry?['exercise']?['name'] as String?,
-            action: active == null ? () => perform(store.endRest)
-              : () => completeSet(activeEntry!['id'] as String, active['id'] as String),
-          )
-        : const SizedBox.shrink(),
+      child: footer,
     )]);
   }
 }
