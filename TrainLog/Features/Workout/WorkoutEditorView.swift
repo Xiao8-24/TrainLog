@@ -327,14 +327,14 @@ private struct WorkoutFloatingBar: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if let active, let timing = active.set.timing {
                         let running = timing.timerStartedAt != nil
-                        Label {
-                            Text(active.entry.exercise.name + (running ? " · 本组进行中" : " · 本组已暂停"))
-                        } icon: {
+                        HStack(spacing: 8) {
                             Image(systemName: running ? "stopwatch" : "pause.circle")
                                 .nativeSymbolTransition().nativeMotion(value: running)
-                        }
-                            .font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("activeSet.status")
+                                .accessibilityHidden(true)
+                            Text(active.entry.exercise.name + (running ? " · 本组进行中" : " · 本组已暂停"))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("activeSet.status")
+                        }.font(.subheadline)
                         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
                         layout {
                             SetElapsedLabel(timing: timing).font(.headline)

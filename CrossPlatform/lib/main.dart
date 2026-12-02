@@ -107,6 +107,7 @@ class _HomeState extends State<Home> {
   @override Widget build(BuildContext context) => ListenableBuilder(listenable: store, builder: (context, _) {
     final wide = MediaQuery.sizeOf(context).width >= 860;
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final draft = store.draft;
     final pages = <Widget>[
       Dashboard(store: store, labels: widget.labels, onStart: start, onCardio: pickActivity, onPlan: () => editPlan(context, store, widget.labels), onResume: () => setState(() => workout = true), perform: perform),
       CalendarPage(store: store, labels: widget.labels, onStart: (p) => start(plan: p), perform: perform),
@@ -120,8 +121,8 @@ class _HomeState extends State<Home> {
       body: Row(children: [if (wide && !workout) Padding(padding: const EdgeInsets.fromLTRB(12, 12, 4, 16), child: GlassSurface(child: NavigationRail(selectedIndex: page, labelType: NavigationRailLabelType.all,
         onDestinationSelected: (i) => setState(() => page = i), destinations: List.generate(4, (i) => NavigationRailDestination(icon: Icon(icons[i]), label: Text(names[i])))))),
         Expanded(child: Column(children: [if (store.error != null) MaterialBanner(content: Text(store.error!), actions: [TextButton(onPressed: () => setState(() => store.error = null), child: const Text('知道了'))]),
-          Expanded(child: AnimatedSwitcher(duration: Duration(milliseconds: reduce ? 0 : 260), switchInCurve: Curves.easeOutCubic, switchOutCurve: Curves.easeInCubic, child: KeyedSubtree(key: ValueKey(workout && store.draft != null ? 'workout' : page.toString()), child: workout && store.draft != null
-            ? WorkoutPage(store: store, labels: widget.labels, perform: perform, onExit: () => setState(() => workout = false)) : pages[page]))),
+          Expanded(child: AnimatedSwitcher(duration: Duration(milliseconds: reduce ? 0 : 260), switchInCurve: Curves.easeOutCubic, switchOutCurve: Curves.easeInCubic, child: KeyedSubtree(key: ValueKey(workout && draft != null ? draft['id'] : page), child: workout && draft != null
+            ? WorkoutPage(session: draft, store: store, labels: widget.labels, perform: perform, onExit: () => setState(() => workout = false)) : pages[page]))),
           if (!workout && store.draft != null) SafeArea(top: false, minimum: const EdgeInsets.all(12), child: GlassSurface(child: ListTile(leading: const Icon(Icons.play_circle_outline), title: const Text('继续当前训练'), subtitle: ClockLabel(value: () => '${store.draft!['timerStartedAt'] == null ? '已暂停 · ' : ''}${clock(elapsed(store.draft!, store.now()))}'), trailing: const Icon(Icons.chevron_right), onTap: () => setState(() => workout = true)))),
         ])),
       ]),
@@ -213,11 +214,12 @@ class EmptyState extends StatelessWidget {
 }
 
 class WorkoutPage extends StatelessWidget {
-  const WorkoutPage({super.key, required this.store, required this.labels, required this.perform, required this.onExit});
+  const WorkoutPage({super.key, required this.session, required this.store, required this.labels, required this.perform, required this.onExit});
+  final Json session;
   final TrainingStore store; final Json labels;
   final Future<void> Function(Future<bool> Function()) perform; final VoidCallback onExit;
   @override Widget build(BuildContext context) {
-    final s = store.draft!;
+    final s = session;
     final active = activeSet(s);
     final entries = (s['exercises'] as List).cast<Json>();
     final activeEntry = active == null ? null : entries.firstWhere((entry) =>
