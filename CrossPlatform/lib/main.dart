@@ -143,14 +143,32 @@ class Section extends StatelessWidget {
   @override Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(bottom: 20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: Theme.of(context).textTheme.titleLarge), if (subtitle != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(subtitle!, style: Theme.of(context).textTheme.bodyMedium)), const SizedBox(height: 12), child]));
 }
 class ClockLabel extends StatefulWidget {
-  const ClockLabel({super.key, required this.value, this.style});
+  const ClockLabel({super.key, required this.value, this.style, this.ticking = true});
   final String Function() value;
   final TextStyle? style;
+  final bool ticking;
   @override State<ClockLabel> createState() => _ClockLabelState();
 }
 class _ClockLabelState extends State<ClockLabel> {
   Timer? timer;
-  @override void initState() { super.initState(); timer = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted) { setState(() {}); } }); }
+  @override
+  void initState() {
+    super.initState();
+    updateTimer();
+  }
+
+  @override
+  void didUpdateWidget(ClockLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ticking != widget.ticking) updateTimer();
+  }
+
+  void updateTimer() {
+    timer?.cancel();
+    timer = widget.ticking
+        ? Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}))
+        : null;
+  }
   @override void dispose() { timer?.cancel(); super.dispose(); }
   @override Widget build(BuildContext context) => Text(widget.value(), style: widget.style?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]) ?? const TextStyle(fontFeatures: [FontFeature.tabularFigures()]));
 }
@@ -201,24 +219,34 @@ class WorkoutPage extends StatelessWidget {
   @override Widget build(BuildContext context) {
     final s = store.draft!;
     final active = activeSet(s);
-    return PageBody(children: [
-      Section(titleFor(s, labels), subtitle: s['timerStartedAt'] == null ? '已暂停 · 返回其他页面不会结束训练' : '计时中 · 后台和重启后可继续', child: Wrap(spacing: 14, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [ClockLabel(value: () => clock(elapsed(store.draft ?? s, store.now())), style: Theme.of(context).textTheme.displaySmall), FilledButton.tonalIcon(onPressed: store.busy ? null : () => perform(store.togglePause), icon: Icon(s['timerStartedAt'] == null ? Icons.play_arrow : Icons.pause), label: Text(s['timerStartedAt'] == null ? '继续' : '暂停')), OutlinedButton(onPressed: store.busy ? null : () async {
+    final entries = (s['exercises'] as List).cast<Json>();
+    final activeEntry = active == null ? null : entries.firstWhere((entry) =>
+      (entry['sets'] as List).any((set) => set['id'] == active['id']));
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    Future<void> completeSet(String entryID, String setID) => perform(() async {
+      final saved = await store.completeSet(entryID, setID);
+      if (saved && Platform.isAndroid) unawaited(HapticFeedback.lightImpact());
+      return saved;
+    });
+
+    return Column(children: [Expanded(child: PageBody(children: [
+      Section(titleFor(s, labels), subtitle: s['timerStartedAt'] == null ? '已暂停 · 返回其他页面不会结束训练' : '计时中 · 后台和重启后可继续', child: Wrap(spacing: 14, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [ClockLabel(ticking: s['timerStartedAt'] != null, value: () => clock(elapsed(s, store.now())), style: Theme.of(context).textTheme.displaySmall), FilledButton.tonalIcon(onPressed: store.busy ? null : () => perform(store.togglePause), icon: Icon(s['timerStartedAt'] == null ? Icons.play_arrow : Icons.pause), label: Text(s['timerStartedAt'] == null ? '继续' : '暂停')), OutlinedButton(onPressed: store.busy ? null : () async {
         if (!await confirm(context, '结束并保存训练？', '未完成的组会保留为未完成。正在计时的组需要先完成。', '结束并保存')) { return; }
         await perform(store.finish); if (store.draft == null) { onExit(); }
       }, child: const Text('结束训练'))])),
-      RestPanel(store: store, perform: perform),
+      if (s['mode'] == 'detailed') WorkoutSetProgress(session: s),
       if (s['mode'] == 'cardio') Section('运动数据', subtitle: '本版本手动记录时长和适用运动的距离；未连接传感器，不会生成心率、血氧或消耗估算。', child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('距离：${s['activity']['distanceMeters'] == null ? '未填写' : '${number(s['activity']['distanceMeters']) / 1000} km'}'), const SizedBox(height: 8), Text('活动能量：${s['activity']['activeEnergyKcal'] ?? '未知'} kcal${s['activity']['source'] == 'appleWatch' ? '（导入值）' : ''}'), const SizedBox(height: 12), OutlinedButton(onPressed: store.busy ? null : () => editCardio(context, store, perform), child: const Text('填写运动数据'))])),
       if (s['mode'] == 'quick') const Section('来自 iOS 的快速草稿', subtitle: '保留肌群资料，可在 iOS 继续编辑；这里可以结束或舍弃。', child: SizedBox.shrink()),
       if (s['mode'] == 'detailed') ...[
         if ((s['exercises'] as List).isEmpty) const EmptyState(Icons.add_circle_outline, '添加第一个动作', '填写本组目标，然后开始逐组计时。'),
-        for (final entry in (s['exercises'] as List).cast<Json>()) Padding(padding: const EdgeInsets.only(bottom: 20), child: GlassCard(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final entry in entries) Padding(key: ValueKey(entry['id']), padding: const EdgeInsets.only(bottom: 20), child: GlassCard(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(entry['exercise']['name'] as String, style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 4), Text(loadingLabel(entry['exercise'] as Json)),
           const SizedBox(height: 12),
-          for (final (index, set) in (entry['sets'] as List).cast<Json>().indexed) Padding(padding: const EdgeInsets.only(bottom: 8), child: SetRow(index: index, set: set, exercise: entry['exercise'] as Json, store: store,
+          for (final (index, set) in (entry['sets'] as List).cast<Json>().indexed) Padding(key: ValueKey(set['id']), padding: const EdgeInsets.only(bottom: 8), child: SetRow(index: index, set: set, exercise: entry['exercise'] as Json, store: store,
             onEdit: () => editSet(context, store, entry['id'] as String, set, entry['exercise'] as Json, perform),
             onStart: store.busy || set['isCompleted'] == true || active != null && active['id'] != set['id'] ? null : () => perform(() => store.beginSet(set['id'] as String)),
-            onComplete: store.busy || set['isCompleted'] == true || active != null && active['id'] != set['id'] ? null : () => perform(() => store.completeSet(entry['id'] as String, set['id'] as String)))),
+            onComplete: store.busy || set['isCompleted'] == true || active != null && active['id'] != set['id'] ? null : () => completeSet(entry['id'] as String, set['id'] as String))),
           TextButton.icon(onPressed: store.busy ? null : () => perform(() => store.addSet(entry['id'] as String)), icon: const Icon(Icons.add), label: const Text('加一组')),
         ])))),
         OutlinedButton.icon(onPressed: store.busy ? null : () async { final e = await pickExercise(context, store, labels); if (e != null) { await perform(() => store.addExercise(e)); } }, icon: const Icon(Icons.add), label: const Text('添加动作')),
@@ -230,7 +258,18 @@ class WorkoutPage extends StatelessWidget {
       }),
       const SizedBox(height: 20),
       TextButton(onPressed: store.busy ? null : () async { if (await confirm(context, '舍弃这次训练？', '本次未保存为历史的训练将删除。', '舍弃训练')) { await perform(store.discard); if (store.draft == null) { onExit(); } } }, child: const Text('舍弃本次训练')),
-    ]);
+    ])), AnimatedSize(
+      alignment: Alignment.topCenter,
+      duration: reducedMotion ? Duration.zero : const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      child: active != null || store.restUntil != null
+        ? WorkoutControls(
+            store: store, active: active, exercise: activeEntry?['exercise']?['name'] as String?,
+            action: active == null ? () => perform(store.endRest)
+              : () => completeSet(activeEntry!['id'] as String, active['id'] as String),
+          )
+        : const SizedBox.shrink(),
+    )]);
   }
 }
 String loadingLabel(Json e) => switch (e['loading']) { 'perHand' => '重量按每只哑铃填写 · 总容量按双手计算', 'bodyweight' => '记录次数 · 不把体重估算为负荷', 'assistance' => '辅助重量 · 越小通常越难', 'timeOnly' => '记录持续秒数', _ => '重量按总外部负重填写' };
@@ -246,15 +285,101 @@ class SetRow extends StatelessWidget {
     final done = set['isCompleted'] == true; final timing = set['timing'] as Json?;
     return DecoratedBox(decoration: BoxDecoration(color: done ? Theme.of(context).colorScheme.secondaryContainer : Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)), child: Padding(padding: const EdgeInsets.all(8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [CircleAvatar(radius: 17, child: done ? const Icon(Icons.check, size: 18) : Text('${index + 1}')), const SizedBox(width: 10), Expanded(child: Text(setLabel(set, exercise), style: Theme.of(context).textTheme.titleMedium)), if (!done) IconButton(tooltip: '编辑第 ${index + 1} 组', onPressed: store.busy ? null : onEdit, icon: const Icon(Icons.edit_outlined))]),
-      if (timing != null) Padding(padding: const EdgeInsets.fromLTRB(44, 0, 0, 6), child: ClockLabel(value: () => '本组 ${clock(elapsed(timing, store.now()))}${timing['endedAt'] != null ? ' · 已完成' : timing['timerStartedAt'] == null ? ' · 已暂停' : ' · 计时中'}')),
+      if (timing != null) Padding(padding: const EdgeInsets.fromLTRB(44, 0, 0, 6), child: ClockLabel(ticking: timing['endedAt'] == null && timing['timerStartedAt'] != null, value: () => '本组 ${clock(elapsed(timing, store.now()))}${timing['endedAt'] != null ? ' · 已完成' : timing['timerStartedAt'] == null ? ' · 已暂停' : ' · 计时中'}')),
       if (!done) Wrap(spacing: 8, runSpacing: 4, children: [TextButton.icon(onPressed: onStart, icon: Icon(timing == null ? Icons.play_arrow : Icons.timer_outlined), label: Text(timing == null ? '开始本组' : timing['timerStartedAt'] == null ? '继续本组' : '本组计时中')), FilledButton.tonalIcon(onPressed: onComplete, icon: const Icon(Icons.done), label: const Text('完成本组'))]),
       if (set['rpe'] != null || set['rir'] != null) Text('RPE ${set['rpe'] ?? '—'} · RIR ${set['rir'] ?? '—'}'),
     ])));
   }
 }
-class RestPanel extends StatelessWidget {
-  const RestPanel({super.key, required this.store, required this.perform}); final TrainingStore store; final Future<void> Function(Future<bool> Function()) perform;
-  @override Widget build(BuildContext context) => store.restUntil == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(bottom: 20), child: GlassCard(color: Theme.of(context).colorScheme.tertiaryContainer, child: ListTile(leading: const Icon(Icons.hourglass_bottom), title: ClockLabel(value: () => store.restRemaining > 0 ? '组间休息 ${clock(store.restRemaining)}' : '休息结束，准备下一组'), subtitle: const Text('开始下一组会结束休息 · 后台不发通知'), trailing: TextButton(onPressed: store.busy ? null : () => perform(store.endRest), child: const Text('结束休息')))));
+
+class WorkoutSetProgress extends StatelessWidget {
+  const WorkoutSetProgress({super.key, required this.session});
+  final Json session;
+
+  @override
+  Widget build(BuildContext context) {
+    final all = sets(session).toList();
+    if (all.isEmpty) return const SizedBox.shrink();
+    final completed = all.where((set) => set['isCompleted'] == true).length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('已记录 $completed / ${all.length} 组'),
+        const SizedBox(height: 8),
+        ExcludeSemantics(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: completed / all.length),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero : const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, _) => LinearProgressIndicator(
+              value: value, minHeight: 5, borderRadius: BorderRadius.circular(6),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+class WorkoutControls extends StatelessWidget {
+  const WorkoutControls({super.key, required this.store, required this.active,
+    required this.exercise, required this.action});
+  final TrainingStore store;
+  final Json? active;
+  final String? exercise;
+  final VoidCallback action;
+
+  @override
+  Widget build(BuildContext context) {
+    final timing = active?['timing'] as Json?;
+    final resting = timing == null;
+    final running = timing?['timerStartedAt'] != null;
+    final title = resting ? '组间休息' : (exercise ?? '本组');
+    final actionLabel = resting ? '结束休息' : '结束本组';
+    final icon = resting ? Icons.hourglass_bottom_outlined
+        : running ? Icons.timer_outlined : Icons.pause_circle_outline;
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: GlassSurface(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(children: [
+              AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero : const Duration(milliseconds: 180),
+                child: Icon(icon, key: ValueKey(icon)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall),
+                  ClockLabel(
+                    ticking: resting || running,
+                    value: () {
+                      if (timing != null) {
+                        final duration = clock(elapsed(timing, store.now()));
+                        return running ? duration : '$duration · 已暂停';
+                      }
+                      final remaining = store.restRemaining;
+                      return remaining > 0 ? clock(remaining.ceilToDouble()) : '休息结束';
+                    },
+                  ),
+                ],
+              )),
+              TextButton(onPressed: store.busy ? null : action, child: Text(actionLabel)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 Future<bool> confirm(BuildContext context, String title, String message, String action) async => await showDialog<bool>(context: context, builder: (context) => AlertDialog(title: Text(title), content: Text(message), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')), FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(action))])) ?? false;

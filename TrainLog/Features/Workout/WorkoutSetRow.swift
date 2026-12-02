@@ -137,7 +137,6 @@ struct WorkoutSetRow: View {
         }
         .nativeMotion(value: expanded)
         .transition(.opacity)
-        .sensoryFeedback(.success, trigger: set.isCompleted) { _, completed in completed }
         .confirmationDialog("删除第 \(index) 组？", isPresented: $deleteConfirmation, titleVisibility: .visible) { Button("删除本组", role: .destructive, action: onDelete) }
         .errorAlert($errorMessage)
     }

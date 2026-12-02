@@ -20,6 +20,7 @@ struct WorkoutEditorView: View {
     @State private var discardEditsConfirmation = false
     @State private var errorMessage: String?
     @State private var saving = false
+    @State private var completionFeedback = 0
     init(session: Session, onFinished: @escaping (UUID) -> Void) {
         _session = State(initialValue: session); _restTimer = State(initialValue: RestTimer(sessionID: session.id))
         _draftSave = State(initialValue: DraftSaveController(saved: session))
@@ -107,6 +108,7 @@ struct WorkoutEditorView: View {
             }
         }
         .errorAlert($errorMessage)
+        .sensoryFeedback(.success, trigger: completionFeedback)
         .confirmationDialog("放弃本次修改？原训练记录会保留。", isPresented: $discardEditsConfirmation, titleVisibility: .visible) {
             Button("放弃修改", role: .destructive) { dismiss() }
         }
@@ -159,7 +161,16 @@ struct WorkoutEditorView: View {
                 }
             if session.mode == .detailed {
             let sets = session.exercises.flatMap(\.sets)
-            LabeledContent("已记录组数", value: "\(sets.filter(\.isCompleted).count) / \(sets.count) 组").font(.subheadline).nativeNumberTransition(value: "\(sets.filter(\.isCompleted).count)/\(sets.count)").accessibilityIdentifier("workout.setProgress")
+            let completed = sets.filter(\.isCompleted).count
+            LabeledContent("已记录组数") {
+                Text("\(completed) / \(sets.count) 组")
+                    .monospacedDigit().nativeNumberTransition(value: "\(completed)/\(sets.count)")
+            }.font(.subheadline).accessibilityIdentifier("workout.setProgress")
+            if !sets.isEmpty {
+                ProgressView(value: Double(completed), total: Double(sets.count))
+                    .nativeMotion(value: completed)
+                    .accessibilityHidden(true)
+            }
             let restLayout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
             restLayout {
                 Text("组间休息").font(.subheadline)
@@ -215,6 +226,9 @@ struct WorkoutEditorView: View {
             if !editingHistory {
                 if case .start = action { restTimer.cancel() }
                 else if let set = next.exercises.first(where: { $0.id == entryID })?.sets.first(where: { $0.id == setID }) { restTimer.start(seconds: set.restSeconds, notify: store.settings.notifyRest) }
+            }
+            if case .complete = action {
+                completionFeedback += 1
             }
         } catch { errorMessage = error.localizedDescription }
     }
@@ -312,7 +326,13 @@ private struct WorkoutFloatingBar: View {
             if mode != 0 {
                 VStack(alignment: .leading, spacing: 8) {
                     if let active, let timing = active.set.timing {
-                        Text(active.entry.exercise.name + (timing.timerStartedAt == nil ? " · 本组已暂停" : " · 本组进行中"))
+                        let running = timing.timerStartedAt != nil
+                        Label {
+                            Text(active.entry.exercise.name + (running ? " · 本组进行中" : " · 本组已暂停"))
+                        } icon: {
+                            Image(systemName: running ? "stopwatch" : "pause.circle")
+                                .nativeSymbolTransition().nativeMotion(value: running)
+                        }
                             .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("activeSet.status")
                         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
@@ -322,7 +342,7 @@ private struct WorkoutFloatingBar: View {
                             Button("结束本组") { finishSet(active.entry.id, active.set.id) }
                                 .frame(minHeight: 44).accessibilityIdentifier("activeSet.finish")
                         }
-                    } else { RestTimerBanner(timer: timer) }
+                    } else { RestTimerBanner(timer: timer).transition(.opacity) }
                 }
                 .padding(.horizontal, 20).padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -6,7 +6,7 @@ struct WorkoutSummaryView: View {
     @Environment(\.dismiss) private var dismiss
     @NativeReducedMotion private var reduceMotion
     var sessionID: UUID
-    @State private var reveal = false
+    @State private var completedSymbol = false
     @State private var muscle: MuscleGroup?
     var body: some View {
         if let session = store.completed.first(where: { $0.id == sessionID }) {
@@ -14,10 +14,11 @@ struct WorkoutSummaryView: View {
                 VStack(spacing: 22) {
                     VStack(spacing: 12) {
                         Image(systemName: "checkmark.circle.fill").font(.system(size: 48, weight: .light)).foregroundStyle(.green).accessibilityHidden(true)
+                            .symbolEffect(.bounce, value: completedSymbol)
                         Text("又一次，认真完成。").font(.title2.weight(.semibold))
                         Text("训练已安全保存在本机").font(.subheadline).foregroundStyle(.secondary)
                     }.padding(.top, 12)
-                    if session.mode != .cardio { MuscleMapCard(title: "看见今天的努力", model: MuscleHeatmapViewModel(sessions: reveal ? [session] : [], interval: .init(start: .distantPast, end: .distantFuture), metric: .coverage)) { muscle = $0 } }
+                    if session.mode != .cardio { MuscleMapCard(title: "看见今天的努力", model: MuscleHeatmapViewModel(sessions: [session], interval: .init(start: .distantPast, end: .distantFuture), metric: .coverage)) { muscle = $0 } }
                     AppCard { SessionMetrics(session: session) }
                     LiveTrainingSummaryCard(session: session)
                         TrainingReviewCard(session: session)
@@ -37,7 +38,10 @@ struct WorkoutSummaryView: View {
             }.appCanvas().navigationTitle("训练完成").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("关闭") { dismiss() } }
                 .task {
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { reveal = true }
+                    guard !reduceMotion else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    completedSymbol = true
                 }
                 .sheet(item: $muscle) { value in NavigationStack { MuscleDetailSheet(muscle: value, interval: TimeRange.today.interval(now: session.date), sessionScope: [sessionID]) } }
         } else { ContentUnavailableView("训练不存在", systemImage: "tray").toolbar { Button("关闭") { dismiss() } } }
