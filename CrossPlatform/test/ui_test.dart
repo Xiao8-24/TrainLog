@@ -26,7 +26,9 @@ void main() {
     });
     await tester.pumpAndSettle();
   }
-  testWidgets('phone can start, add an exercise and save a valid set', (tester) async {
+  testWidgets('phone saves a timed set and changes to rest with motion disabled', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await app(tester, const Size(412, 915));
     await tap(tester, find.text('力量训练'));
     expect(find.text('正在训练'), findsOneWidget);
@@ -37,8 +39,12 @@ void main() {
     await tester.enterText(find.byType(TextFormField).at(1), '8');
     await tap(tester, find.text('保存'));
     await tap(tester, find.text('开始本组'));
-    await tap(tester, find.text('完成本组'));
+    expect(find.text('结束本组').hitTestable(), findsOneWidget);
+    await tap(tester, find.text('结束本组'));
     expect(sets(store.draft!).first['isCompleted'], true);
+    expect(find.text('组间休息'), findsOneWidget);
+    await tap(tester, find.text('结束休息'));
+    expect(find.text('组间休息'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -55,6 +61,29 @@ void main() {
     expect(store.sessions, isEmpty); await tester.tap(find.text('动作')); await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, '不存在的动作'); await tester.pumpAndSettle();
     expect(find.text('没有找到动作'), findsOneWidget); expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('floating navigation leaves the resume control visible and tappable', (tester) async {
+    await tester.runAsync(() => store.start());
+    await app(tester, const Size(320, 740));
+    final resume = find.text('继续当前训练');
+    expect(tester.getBottomLeft(resume).dy, lessThan(tester.getTopLeft(find.byType(NavigationBar)).dy));
+    await tester.tap(resume); await tester.pumpAndSettle();
+    expect(find.text('正在训练'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('high contrast and reduced motion retain usable dark navigation', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(highContrast: true, disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.runAsync(() => store.change((next) => next['settings']['theme'] = 'dark'));
+    await app(tester, const Size(320, 740));
+    expect(find.byType(BackdropFilter), findsNothing);
+    await tester.tap(find.text('日历')); await tester.pumpAndSettle();
+    expect(find.text('安排这一天的训练'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 }
